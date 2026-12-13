@@ -4,6 +4,7 @@ using Microsoft.VisualStudio.SolutionPersistence.Serializer;
 using MinimalCli;
 using ShellRunner;
 using System.CommandLine;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -12,7 +13,7 @@ namespace CleanAll;
 internal class CleanCommand
 {
     [RootHandler]
-    public static async Task<int> ExecuteAsync([Argument] string? path = null, bool dryRun = false)
+    public static async Task<int> ExecuteAsync([Argument] string? path = null, bool dryRun = false, bool verbose = false)
     {
         try
         {
@@ -87,7 +88,15 @@ internal class CleanCommand
 
                     if(serializer is not null)
                     {
+                        Stopwatch solutionTimer = Stopwatch.StartNew();
+
                         SolutionModel slnModel = await serializer.OpenAsync(path, CancellationToken.None);
+
+                        if (verbose)
+                        {
+                            Console.WriteLine($"Read Solution timing: total={FormatDuration(solutionTimer.Elapsed)}");
+                        }
+
                         string solutionDirectory = Path.GetDirectoryName(path) ?? throw new ArgumentException("Solution Directory is invalid");
 
                         IReadOnlyList<string> platforms = slnModel.Platforms;
@@ -112,6 +121,7 @@ internal class CleanCommand
                             // empty msbuild properties should not produce blank 'removed' entries.
                             if (!string.IsNullOrWhiteSpace(bin)) details += $"\n  Removed: {bin}";
                             if (!string.IsNullOrWhiteSpace(obj)) details += $"\n  Removed: {obj}";
+                            if (verbose) details += $"\n  Timing: {FormatTimings(paths.Timings)}";
 
                             return $"Cleaned {project.ActualDisplayName}{details}";
                         }
@@ -140,6 +150,11 @@ internal class CleanCommand
                                 ResetConsoleColor();
                             }
                         }
+
+                        if (verbose)
+                        {
+                            Console.WriteLine($"Solution timing: total={FormatDuration(solutionTimer.Elapsed)}");
+                        }
                     }
 
                     return 0;
@@ -161,6 +176,8 @@ internal class CleanCommand
                         Console.WriteLine("  Removed: {0}", outputPaths.Bin.Contains("..") ? outputPaths.FullBin : outputPaths.Bin);
                     if (!string.IsNullOrWhiteSpace(outputPaths.Obj))
                         Console.WriteLine("  Removed: {0}", outputPaths.Obj.Contains("..") ? outputPaths.FullObj : outputPaths.Obj);
+                    if (verbose)
+                        Console.WriteLine("  Timing: {0}", FormatTimings(outputPaths.Timings));
 
                     if (dryRun)
                     {
@@ -193,17 +210,20 @@ internal class CleanCommand
 
     static async Task<ProjectOutputPaths> CleanProjectOutputPaths(string fullProjectpath, bool dryRun)
     {
+        Stopwatch totalTimer = Stopwatch.StartNew();
         string ext = Path.GetExtension(fullProjectpath);
         if (!File.Exists(fullProjectpath) || ext != ".csproj")
             throw new ArgumentException("A project directory provided was not accurate.");
         
         string fullProjectDirectoryPath = Path.GetDirectoryName(fullProjectpath) ?? throw new ArgumentException("project path is invalid");
 
+        Stopwatch msBuildTimer = Stopwatch.StartNew();
         ShellRunner.CommandBuilder cmd = await CommandRunner
             .UsePowershell()
             .StartProcess()
             .AddCommand($"dotnet msbuild \"{fullProjectpath}\" \"-getProperty:Configuration;BaseOutputPath;OutputPath;BaseIntermediateOutputPath;IntermediateOutputPath\"", key: "outputPaths")
             .RunAsync();
+        msBuildTimer.Stop();
 
         IProcessedCommand propertyCommand = cmd.GetCommand("outputPaths");
         if (propertyCommand.IsError)
@@ -219,6 +239,7 @@ internal class CleanCommand
             .Select(output => output.Data)
             .ToArray();
 
+        Stopwatch pathResolutionTimer = Stopwatch.StartNew();
         // PS sometimes echoes the command before msbuild's json response so look for json start
         int jsonStart = Array.FindIndex(commandOutput, line => line.TrimStart().StartsWith('{'));
         int jsonEnd = Array.FindLastIndex(commandOutput, line => line.TrimEnd().EndsWith('}'));
@@ -293,19 +314,42 @@ internal class CleanCommand
             objPath = null;
             fullObj = null;
         }
+        pathResolutionTimer.Stop();
 
+        Stopwatch binDeletionTimer = Stopwatch.StartNew();
         if (!dryRun && fullBin is not null)
         {
             Directory.Delete(fullBin, recursive: true);
         }
+        binDeletionTimer.Stop();
 
+        Stopwatch objDeletionTimer = Stopwatch.StartNew();
         if (!dryRun && fullObj is not null)
         {
             Directory.Delete(fullObj, recursive: true);
         }
+        objDeletionTimer.Stop();
 
-        return new ProjectOutputPaths(binPath, objPath, fullBin, fullObj);
+        totalTimer.Stop();
+        return new ProjectOutputPaths(
+            binPath,
+            objPath,
+            fullBin,
+            fullObj,
+            new ProjectCleanTimings(
+                msBuildTimer.Elapsed,
+                pathResolutionTimer.Elapsed,
+                binDeletionTimer.Elapsed,
+                objDeletionTimer.Elapsed,
+                totalTimer.Elapsed));
     }
+
+    static string FormatTimings(ProjectCleanTimings timings) =>
+        $"msbuild={FormatDuration(timings.MsBuild)}, paths={FormatDuration(timings.PathResolution)}, " +
+        $"delete bin={FormatDuration(timings.BinDeletion)}, obj={FormatDuration(timings.ObjDeletion)}, " +
+        $"total={FormatDuration(timings.Total)}";
+
+    static string FormatDuration(TimeSpan duration) => $"{duration.TotalMilliseconds:F0} ms";
 
     static void ConsoleColorGray()
     {

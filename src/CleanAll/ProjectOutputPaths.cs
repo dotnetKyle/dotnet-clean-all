@@ -2,7 +2,12 @@
 
 namespace CleanAll;
 
-internal record ProjectOutputPaths(string? Bin, string? Obj, string? FullBin, string? FullObj)
+internal record ProjectOutputPaths(
+    string? Bin,
+    string? Obj,
+    string? FullBin,
+    string? FullObj,
+    ProjectCleanTimings Timings)
 {
     /// <summary>
     /// Gets a value indicating whether binary output paths are available.
@@ -52,3 +57,10 @@ internal record ProjectOutputPaths(string? Bin, string? Obj, string? FullBin, st
         }
     }
 }
+
+internal record ProjectCleanTimings(
+    TimeSpan MsBuild,
+    TimeSpan PathResolution,
+    TimeSpan BinDeletion,
+    TimeSpan ObjDeletion,
+    TimeSpan Total);

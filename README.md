@@ -37,6 +37,12 @@ Test what the command would do without deleting anything (dry run):
 CleanAll MyFolder --dry-run
 ```
 
+Show per-project timings for MSBuild, path resolution, and directory deletion:
+
+```bash
+CleanAll MyFolder\MyProject.slnx --verbose
+```
+
 Help docs:
 
 ```bash

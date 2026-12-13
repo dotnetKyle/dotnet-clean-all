@@ -3,7 +3,7 @@
     "CleanAll": {
       "commandName": "Project",
       //"commandLineArgs": "-h"
-      "commandLineArgs": "CleanAll \"..\\..\\..\\..\\TestProject\\TestProject.csproj\" -dr"
+      "commandLineArgs": "CleanAll \"..\\..\\..\\..\\TestProject\\TestProject.csproj\" -dr -v"
     }
   }
 }
