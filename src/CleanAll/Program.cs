@@ -10,6 +10,9 @@ builder.MapRootCommand(options => {
 
     options.DryRunOption.Aliases.Add("-dr");
     options.DryRunOption.Description = "Run the command without removing anything so you can see what directories will be deleted.";
+
+    options.VerboseOption.Description = "Show timing details for MSBuild, path resolution, and directory deletion.";
+    options.VerboseOption.Aliases.Add("-v");
 });
 
 MinimalCommandLineApp app = builder.Build();
